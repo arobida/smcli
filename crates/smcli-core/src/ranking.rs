@@ -87,6 +87,9 @@ pub struct RankingContext {
     /// Programs the project's files point to (`make` for a Makefile), each with the reason it is boosted.
     pub project_programs: HashMap<String, String>,
     pub off: HashSet<Signal>,
+    /// The picker's suggested view: rank by where things happened (directory tiers, local follow-ups and picks,
+    /// failures here). Typed-prefix suggestions leave it off and rank as before.
+    pub local: bool,
 }
 
 impl RankingContext {
@@ -103,6 +106,7 @@ impl RankingContext {
             candidates: candidates(project),
             project_programs: project_programs(project),
             off: Self::disabled(ranking_off),
+            local: false,
         }
     }
 
@@ -539,6 +543,8 @@ fn standard_commands(file: &str, project: &Project, up: Option<&str>) -> Vec<Str
 pub struct Pick {
     pub query: String,
     pub command: String,
+    /// Where the pick was made; None for picks from before v9.
+    pub directory: Option<String>,
     pub time: f64,
 }
 
@@ -549,10 +555,11 @@ pub struct SelectionLog {
 }
 
 impl SelectionLog {
-    pub fn add(&mut self, query: &str, command: &str, time: f64) {
+    pub fn add(&mut self, query: &str, command: &str, directory: Option<&str>, time: f64) {
         self.picks.push(Pick {
             query: Self::normalize(query),
             command: command.into(),
+            directory: directory.map(String::from),
             time,
         });
     }
@@ -594,13 +601,25 @@ impl SelectionLog {
 
     /// Per command: picks for similar queries, each weighing 0.5^(age / half-life) × similarity.
     pub fn weights(&self, query: &str, now: f64) -> HashMap<String, f64> {
+        self.weights_by(query, now, &mut |_| 1.0)
+    }
+
+    /// `weights`, each pick scaled by `scale(directory it was made in)`.
+    pub fn weights_by(
+        &self,
+        query: &str,
+        now: f64,
+        scale: &mut dyn FnMut(Option<&str>) -> f64,
+    ) -> HashMap<String, f64> {
         let query = Self::normalize(query);
         let mut weights = HashMap::new();
         for pick in &self.picks {
             let similarity = Self::similarity(&query, &pick.query);
             if similarity > 0.0 {
                 *weights.entry(pick.command.clone()).or_insert(0.0) +=
-                    similarity * 0.5f64.powf((now - pick.time).max(0.0) / USAGE_HALF_LIFE);
+                    scale(pick.directory.as_deref())
+                        * similarity
+                        * 0.5f64.powf((now - pick.time).max(0.0) / USAGE_HALF_LIFE);
             }
         }
         weights
@@ -621,7 +640,7 @@ pub fn apply_ranking_signals(
     prefix: &str,
     context: Option<&RankingContext>,
     previous: Option<&str>,
-    followers: &HashMap<String, i64>,
+    followers: &HashMap<String, f64>,
     picks: &HashMap<String, f64>,
     program_of: &dyn Fn(&str) -> Option<String>,
 ) -> HashMap<String, Vec<String>> {
@@ -661,11 +680,11 @@ pub fn apply_ranking_signals(
     if let Some(previous) =
         previous.filter(|_| uses(context, Signal::Transition) && !followers.is_empty())
     {
-        let total = followers.values().sum::<i64>() as f64;
+        let total = followers.values().sum::<f64>();
         for (command, count) in followers {
             if let Some(score) = scores.get_mut(command) {
-                let share = *count as f64 / total;
-                *score *= 1.0 + 6.0 * share * (*count as f64 / 3.0).min(1.0);
+                let share = *count / total;
+                *score *= 1.0 + 6.0 * share * (*count / 3.0).min(1.0);
                 why.entry(command.clone()).or_default().push(format!(
                     "often follows {}",
                     crate::entry::command_parts(previous).0
@@ -718,6 +737,7 @@ pub fn suggestion_why(
     project_runs: i64,
     kind_runs: i64,
     kind: Option<&str>,
+    elsewhere: bool,
     extra: Option<&Vec<String>>,
 ) -> Option<Vec<String>> {
     let mut lines = vec![];
@@ -727,6 +747,8 @@ pub fn suggestion_why(
         lines.push("used in this project".to_string());
     } else if let Some(kind) = kind.filter(|_| kind_runs > 0) {
         lines.push(format!("used in a {kind} project"));
+    } else if elsewhere {
+        lines.push("used elsewhere".to_string());
     }
     lines.extend(extra.into_iter().flatten().cloned());
     (!lines.is_empty()).then_some(lines)
@@ -878,11 +900,11 @@ mod tests {
         let none = RankingContext::new(&ProjectContext::default(), None, None);
         assert!(none.project_kind.is_none() && !none.same_kind(None));
         assert_eq!(
-            suggestion_why(0, 0, 2, Some("rust"), None),
+            suggestion_why(0, 0, 2, Some("rust"), false, None),
             Some(vec!["used in a rust project".to_string()])
         );
         assert_eq!(
-            suggestion_why(0, 1, 2, Some("rust"), None),
+            suggestion_why(0, 1, 2, Some("rust"), false, None),
             Some(vec!["used in this project".to_string()])
         );
     }

@@ -2701,7 +2701,7 @@ mod tests {
                 .into_iter()
                 .collect();
         let mut picks = smcli_core::ranking::SelectionLog::default();
-        picks.add("git other", "docker ps", 0.0);
+        picks.add("git other", "docker ps", None, 0.0);
         let signals = SearchSignals {
             picks,
             ..Default::default()

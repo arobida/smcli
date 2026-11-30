@@ -701,6 +701,7 @@ impl Service {
             None => None,
         };
         let mut context = self.ranking_context(&directory, session, ranking_off.as_deref());
+        context.local = pick;
         let root = FileSearch::root(&directory);
         if context.uses(Signal::Tests) {
             if let Some(root) = &root {
@@ -804,7 +805,7 @@ impl Service {
                 &query, &command, &mode, &directory, &filter, time, &state.db,
             )? {
                 if let Some(index) = state.index.as_mut() {
-                    index.add_pick(&query, &command, time);
+                    index.add_pick(&query, &command, Some(&directory), time);
                 }
             }
             Ok(())

@@ -90,11 +90,12 @@ pub(super) fn pick(
     use crate::picker::{Choice, FileResults, Mode, Picker};
     let caller = CallerContext::from_env(env);
     let d = working_directory(env);
-    let context = RankingContext::new(
+    let mut context = RankingContext::new(
         &ProjectContext::discover(&d),
         caller.session.clone(),
         caller.ranking_off.as_deref(),
     );
+    context.local = true;
     let mut request = ServiceRequest::new(Operation::Pick);
     request.directory = Some(d.clone());
     request.limit = Some(50);
@@ -102,13 +103,15 @@ pub(super) fn pick(
     let served = service
         .send(&request, None, Duration::from_secs(10))
         .filter(|r| r.ok);
-    let suggestions = match served.as_ref().and_then(|r| r.suggestions.clone()) {
+    let suggestions: Vec<_> = match served.as_ref().and_then(|r| r.suggestions.clone()) {
         Some(s) => s,
         None => c.suggestions(&user_name(), &d, "", 50, now(), Some(&context))?,
-    }
-    .into_iter()
-    .map(|s| s.key())
-    .collect();
+    };
+    let labels = suggestions
+        .iter()
+        .filter_map(|s| Some((s.key(), s.why.as_ref()?.first()?.clone())))
+        .collect();
+    let suggestions = suggestions.into_iter().map(|s| s.key()).collect();
     let user = user_name();
     let recent = match served.and_then(|r| r.recent_entries) {
         Some(r) => r.into_iter().map(|entry| entry.key()).collect(),
@@ -133,6 +136,7 @@ pub(super) fn pick(
         },
     );
     picker.suggested_view = suggest;
+    picker.labels = labels;
     picker.title = Some(format!("Suggested for {d}"));
     if files {
         picker.kind = files_kind(c, env);

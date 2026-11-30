@@ -1,10 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use crate::context::{KIND_CACHE_TTL, KindCache, directory_kind};
 use crate::entry::{command_key, command_parts};
 use crate::history::{
-    INTERRUPTED_EXIT_CODES, Run, Suggestion, USAGE_HALF_LIFE, answers_with_exit_code,
+    ELSEWHERE_WEIGHT, INTERRUPTED_EXIT_CODES, Run, Suggestion, USAGE_HALF_LIFE,
+    answers_with_exit_code, directory_scale, scale_followers,
 };
 use crate::parse::is_smcli_command;
 use crate::ranking::{
@@ -16,7 +17,8 @@ use crate::time::{format_iso8601, now};
 /// last one that wasn't smcli itself.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CommandAffinity {
-    pub followers: HashMap<String, HashMap<String, i64>>,
+    /// previous command -> follower -> directory the follower ran in -> count
+    pub followers: HashMap<String, HashMap<String, HashMap<String, i64>>>,
     pub last: HashMap<String, String>,
     pub last_start: HashMap<String, f64>,
 }
@@ -28,7 +30,7 @@ impl CommandAffinity {
 
     /// Returns false when `started_at` is older than the last run in this session, which means the
     /// caller's arrival order no longer matches chronological order and the index should be rebuilt.
-    pub fn add(&mut self, session: &str, command: &str, started_at: f64) -> bool {
+    pub fn add(&mut self, session: &str, command: &str, directory: &str, started_at: f64) -> bool {
         if self
             .last_start
             .get(session)
@@ -42,6 +44,8 @@ impl CommandAffinity {
                 .entry(previous.clone())
                 .or_default()
                 .entry(command.into())
+                .or_default()
+                .entry(directory.into())
                 .or_default() += 1;
         }
         self.last.insert(session.into(), command.into());
@@ -50,7 +54,23 @@ impl CommandAffinity {
     }
 
     pub fn following(&self, previous: &str) -> HashMap<String, i64> {
-        self.followers.get(previous).cloned().unwrap_or_default()
+        let mut followers = HashMap::new();
+        for (command, _, count) in self.following_by_directory(previous) {
+            *followers.entry(command).or_default() += count;
+        }
+        followers
+    }
+
+    pub fn following_by_directory(&self, previous: &str) -> Vec<(String, String, i64)> {
+        self.followers
+            .get(previous)
+            .into_iter()
+            .flatten()
+            .flat_map(|(command, dirs)| {
+                dirs.iter()
+                    .map(|(dir, count)| (command.clone(), dir.clone(), *count))
+            })
+            .collect()
     }
 }
 
@@ -78,6 +98,8 @@ impl Default for Tally {
 struct DirectoryTally {
     score: f64,
     runs: i64,
+    last_run: f64,
+    last_failed: bool,
 }
 
 /// `CapturedHistory::suggestions` kept in memory and updated per record, so a query costs the number of distinct
@@ -174,8 +196,8 @@ impl SuggestionIndex {
     }
 
     /// Remembers that `command` was picked for `query`, as `record_pick` stored it.
-    pub fn add_pick(&mut self, query: &str, command: &str, time: f64) {
-        self.picks.add(query, command, time);
+    pub fn add_pick(&mut self, query: &str, command: &str, directory: Option<&str>, time: f64) {
+        self.picks.add(query, command, directory, time);
     }
 
     /// Adds one run. Runs are expected in (started_at, id) order; an older one still counts, but doesn't
@@ -192,6 +214,7 @@ impl SuggestionIndex {
         if !self.affinity.add(
             &run.session,
             &command_key(&run.command, run.expanded_command.as_deref()),
+            &run.directory,
             started_at,
         ) {
             return false;
@@ -206,6 +229,7 @@ impl SuggestionIndex {
         let key = command_key(&run.command, run.expanded_command.as_deref());
         let primary = run.expanded_command.as_deref().unwrap_or(&run.command);
         let mut weight = 2f64.powf((run.started_at - self.base) / USAGE_HALF_LIFE);
+        let mut failed = false;
         if run.exit_code != 0 && !INTERRUPTED_EXIT_CODES.contains(&run.exit_code) {
             let answers = *self
                 .answering
@@ -213,6 +237,7 @@ impl SuggestionIndex {
                 .or_insert_with(|| answers_with_exit_code(primary));
             if !(run.exit_code == 1 && answers) {
                 weight *= 0.25;
+                failed = true;
             }
         }
         let tally = self.commands.entry(key.clone()).or_default();
@@ -233,6 +258,10 @@ impl SuggestionIndex {
             .or_default();
         directory.score += weight;
         directory.runs += 1;
+        if run.started_at >= directory.last_run {
+            directory.last_run = run.started_at;
+            directory.last_failed = failed;
+        }
     }
 
     /// Uses the current Unix time; use `suggestions_at` for deterministic queries.
@@ -275,6 +304,8 @@ impl SuggestionIndex {
             directory
         };
         let scale = 2f64.powf((self.base - now) / USAGE_HALF_LIFE);
+        let local = context.is_some_and(|c| c.local);
+        let elsewhere = if local { ELSEWHERE_WEIGHT } else { 1.0 };
         let mut scores: HashMap<String, f64> = self
             .commands
             .iter()
@@ -284,36 +315,44 @@ impl SuggestionIndex {
                     || (uses(context, Signal::Alias)
                         && expanded.is_some_and(|e| has_prefix(&e, prefix)))
             })
-            .map(|(c, t)| (c.clone(), t.score))
+            .map(|(c, t)| (c.clone(), elsewhere * t.score))
             .collect();
         let mut project_runs: HashMap<String, i64> = HashMap::new();
         let mut kind_runs: HashMap<String, i64> = HashMap::new();
+        // Best directory relationship per command: 0 here, 1 project, 2 nested, 3 same kind, 4 elsewhere.
+        let mut tiers: HashMap<String, u8> = HashMap::new();
+        let mut failed_here: HashSet<String> = HashSet::new();
         for (directory, tallies) in &self.directories {
             // Only a directory holding a command that matched the prefix can contribute anything.
             if !tallies.keys().any(|command| scores.contains_key(command)) {
                 continue;
             }
             let in_project = context.is_some_and(|c| c.in_project(directory));
-            let (bonus, same_kind) = if directory == here {
-                (3.0, false)
+            let (bonus, same_kind, tier) = if directory == here {
+                (4.0 - elsewhere, false, 0u8)
             } else if in_project {
-                (2.0, false)
+                (3.0 - elsewhere, false, 1)
             } else if here != "/"
                 && directory != "/"
                 && (directory.starts_with(&format!("{here}/"))
                     || here.starts_with(&format!("{directory}/")))
             {
-                (1.0, false)
+                (2.0 - elsewhere, false, 2)
             } else if context.is_some_and(|c| {
                 c.kind().is_some() && c.same_kind(self.kind_of(directory).as_deref())
             }) {
-                (0.5, true)
+                (1.5 - elsewhere, true, 3)
             } else {
                 continue;
             };
             for (command, tally) in tallies.iter() {
                 if let Some(score) = scores.get_mut(command) {
                     *score += bonus * tally.score;
+                    if local && tier == 0 && tally.last_failed {
+                        failed_here.insert(command.clone());
+                    }
+                    let t = tiers.entry(command.clone()).or_insert(4);
+                    *t = (*t).min(tier);
                     if in_project {
                         *project_runs.entry(command.clone()).or_default() += tally.runs;
                     }
@@ -327,18 +366,30 @@ impl SuggestionIndex {
         for score in scores.values_mut() {
             *score *= scale;
         }
+        // The latest run here failed: demote within the tier, never drop.
+        for command in &failed_here {
+            if let Some(score) = scores.get_mut(command) {
+                *score *= 0.25;
+            }
+        }
         let previous = context
             .filter(|_| uses(context, Signal::Transition))
             .and_then(|c| c.session.as_ref())
             .and_then(|s| self.affinity.last.get(s));
-        let followers = previous.map(|p| self.following(p)).unwrap_or_default();
+        let mut scale = |d: Option<&str>| {
+            directory_scale(here, d, context, || self.kind_of(d.unwrap_or_default()))
+        };
+        let followers = scale_followers(
+            previous.map_or_else(Vec::new, |p| self.affinity.following_by_directory(p)),
+            &mut scale,
+        );
         let mut why = apply_ranking_signals(
             &mut scores,
             prefix,
             context,
             previous.map(String::as_str),
             &followers,
-            &self.picks.weights(prefix, now),
+            &self.picks.weights_by(prefix, now, &mut scale),
             &|c| self.commands.get(c).and_then(|t| t.program.clone()),
         );
         if uses(context, Signal::Files)
@@ -426,11 +477,26 @@ impl SuggestionIndex {
                 .map_or(f64::NEG_INFINITY, |t| t.last_run)
         };
         let mut sorted: Vec<_> = scores.into_iter().collect();
+        let tier = |c: &str| {
+            if local {
+                tiers.get(c).copied().unwrap_or(4)
+            } else {
+                0
+            }
+        };
         sorted.sort_by(|(a, x), (b, y)| {
-            y.total_cmp(x)
+            tier(a)
+                .cmp(&tier(b))
+                .then_with(|| y.total_cmp(x))
                 .then_with(|| last(b).total_cmp(&last(a)))
                 .then_with(|| a.cmp(b))
         });
+        // The cap never cuts a command run in this directory.
+        let limit = if local {
+            limit.max(sorted.iter().filter(|(c, _)| tier(c) == 0).count())
+        } else {
+            limit
+        };
         sorted
             .into_iter()
             .take(limit)
@@ -446,6 +512,7 @@ impl SuggestionIndex {
                     *project_runs.get(&command).unwrap_or(&0),
                     *kind_runs.get(&command).unwrap_or(&0),
                     context.and_then(|c| c.project_kind.as_deref()),
+                    local && tally.is_some() && tier(&command) == 4,
                     why.get(&command),
                 );
                 Suggestion {
@@ -535,7 +602,7 @@ mod tests {
         })
         .collect();
         let mut index = SuggestionIndex::new(runs, SelectionLog::default());
-        index.add_pick("git", "git status", 1_700_000_007.0);
+        index.add_pick("git", "git status", None, 1_700_000_007.0);
         let context = RankingContext {
             session: Some("s".into()),
             candidates: vec![Candidate::new(
@@ -704,7 +771,8 @@ mod tests {
         let project = crate::context::ProjectContext::discover(&here);
         let ranked =
             |off: &str| -> anyhow::Result<(Vec<String>, Vec<String>, Option<Vec<String>>)> {
-                let context = RankingContext::new(&project, None, Some(off));
+                let mut context = RankingContext::new(&project, None, Some(off));
+                context.local = true;
                 let scan =
                     history.suggestions(&user_name(), &here, "kt ", 10, now, Some(&context))?;
                 let index = SuggestionIndex::new(
@@ -738,7 +806,7 @@ mod tests {
             "off: the fresher runs win; a gone directory gets no boost"
         );
         assert_eq!(scan, index);
-        assert_eq!(why, None);
+        assert_eq!(why, Some(vec!["used elsewhere".to_string()]));
         Ok(())
     }
 
@@ -802,8 +870,9 @@ mod tests {
             }
         }
         let here = format!("{root}/here");
-        let context =
+        let mut context =
             RankingContext::new(&crate::context::ProjectContext::discover(&here), None, None);
+        context.local = true;
         let index =
             SuggestionIndex::new(history.runs(&user_name(), &db)?, history.picks(100, &db)?);
         let first = |v: Vec<crate::history::Suggestion>| {
@@ -826,7 +895,10 @@ mod tests {
         let scan = history.suggestions(&user_name(), &here, "kt ", 10, now, Some(&context))?;
         assert_eq!(
             first(scan),
-            ("kt newthing".into(), None),
+            (
+                "kt newthing".into(),
+                Some(vec!["used elsewhere".to_string()])
+            ),
             "in-process: no boost at once"
         );
         assert_eq!(
@@ -837,7 +909,10 @@ mod tests {
         index.kinds.lock().unwrap().ttl = std::time::Duration::ZERO;
         assert_eq!(
             first(index.suggestions_at(&here, "kt ", 10, now, Some(&context))),
-            ("kt newthing".into(), None),
+            (
+                "kt newthing".into(),
+                Some(vec!["used elsewhere".to_string()])
+            ),
             "expired: re-probed as gone"
         );
         Ok(())
@@ -1022,7 +1097,7 @@ mod tests {
         run.exit_code = 2;
         run.session = "t".into();
         assert!(index.add(&run));
-        index.add_pick("echo", "echo hi", run.started_at);
+        index.add_pick("echo", "echo hi", None, run.started_at);
         assert_eq!(index.picks().picks.len(), 1);
         let result = index.suggestions_at("/p", "", 1, run.started_at + 1.0, None);
         assert_eq!(result[0].runs, 2);

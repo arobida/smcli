@@ -18,6 +18,55 @@ use crate::time::{format_iso8601, now};
 pub use crate::service_protocol::Suggestion;
 
 /// Usage halves every two weeks, so habits outweigh one-offs without old habits winning forever.
+/// Weight of a run with no directory relationship to the query; shared by the scan and the index.
+pub(crate) const ELSEWHERE_WEIGHT: f64 = 0.2;
+
+/// Share of follow-up and pick evidence kept by its directory tier (the run weights 4/3/2/1.5/0.2, over 4).
+fn tier_scale(tier: u8) -> f64 {
+    [4.0, 3.0, 2.0, 1.5, ELSEWHERE_WEIGHT][tier.min(4) as usize] / 4.0
+}
+
+/// How much evidence from `directory` (a pick or follow-up) counts at `here`: the run tiers 4/3/2/1.5/0.2 over 4;
+/// an unknown directory counts as elsewhere.
+pub(crate) fn directory_scale(
+    here: &str,
+    directory: Option<&str>,
+    context: Option<&RankingContext>,
+    kind_of: impl FnOnce() -> Option<String>,
+) -> f64 {
+    if !context.is_some_and(|c| c.local) {
+        return 1.0;
+    }
+    let Some(dir) = directory else {
+        return tier_scale(4);
+    };
+    tier_scale(if dir == here {
+        0
+    } else if context.is_some_and(|c| c.in_project(dir)) {
+        1
+    } else if here != "/"
+        && dir != "/"
+        && (dir.starts_with(&format!("{here}/")) || here.starts_with(&format!("{dir}/")))
+    {
+        2
+    } else if context.is_some_and(|c| c.kind().is_some() && c.same_kind(kind_of().as_deref())) {
+        3
+    } else {
+        4
+    })
+}
+
+/// Follow-up counts as `(command, directory, count)` rows, each weighted by where it happened.
+pub(crate) fn scale_followers(
+    rows: impl IntoIterator<Item = (String, String, i64)>,
+    scale: &mut dyn FnMut(Option<&str>) -> f64,
+) -> HashMap<String, f64> {
+    let mut followers = HashMap::new();
+    for (command, directory, count) in rows {
+        *followers.entry(command).or_insert(0.0) += count as f64 * scale(Some(&directory));
+    }
+    followers
+}
 pub const USAGE_HALF_LIFE: f64 = 14.0 * 86_400.0;
 /// Exit codes that do not mean the command failed: stopped with Ctrl-C (130) or by a closed pipe (141).
 pub const INTERRUPTED_EXIT_CODES: [i64; 2] = [130, 141];
@@ -595,14 +644,16 @@ impl CapturedHistory {
     /// The most recent picks, oldest first; older ones have faded anyway.
     pub fn picks(&self, limit: i64, db: &Connection) -> Result<SelectionLog> {
         let mut statement = db.prepare(
-            "SELECT query, command, selected_at FROM command_selections ORDER BY id DESC LIMIT ?",
+            "SELECT query, command, directory, selected_at FROM command_selections ORDER BY id DESC LIMIT ?",
         )?;
-        let rows: Vec<(String, String, f64)> = statement
-            .query_map([limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        let rows: Vec<(String, String, Option<String>, f64)> = statement
+            .query_map([limit], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         let mut log = SelectionLog::default();
-        for (query, command, time) in rows.into_iter().rev() {
-            log.add(&query, &command, time);
+        for (query, command, directory, time) in rows.into_iter().rev() {
+            log.add(&query, &command, directory.as_deref(), time);
         }
         Ok(log)
     }
@@ -630,15 +681,31 @@ impl CapturedHistory {
         user: &str,
         db: &Connection,
     ) -> Result<HashMap<String, i64>> {
+        let mut followers = HashMap::new();
+        for (command, _, count) in self.followers_by_directory(previous, user, db)? {
+            *followers.entry(command).or_default() += count;
+        }
+        Ok(followers)
+    }
+
+    /// `followers`, split by the directory the follower ran in.
+    pub fn followers_by_directory(
+        &self,
+        previous: &str,
+        user: &str,
+        db: &Connection,
+    ) -> Result<Vec<(String, String, i64)>> {
         let mut statement = db.prepare(
-            "SELECT command, count(*) FROM (
-                SELECT smcli_key(c.command,c.expanded_command) AS command,
+            "SELECT command, directory, count(*) FROM (
+                SELECT smcli_key(c.command,c.expanded_command) AS command, c.directory AS directory,
                        LAG(smcli_key(c.command,c.expanded_command)) OVER (PARTITION BY c.session ORDER BY c.started_at, c.id) AS prev
                 FROM commands c JOIN sessions s ON s.id = c.session
                 WHERE s.user = ? AND c.deleted_at IS NULL AND NOT smcli_internal(COALESCE(c.expanded_command,c.command))
-            ) WHERE prev = ? GROUP BY command",
+            ) WHERE prev = ? GROUP BY command, directory",
         )?;
-        let rows = statement.query_map(params![user, previous], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows = statement.query_map(params![user, previous], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -781,6 +848,8 @@ impl CapturedHistory {
         }
         let db = self.connect(false)?;
         let here = trim_slash(directory);
+        let local = context.is_some_and(|c| c.local);
+        let elsewhere = if local { ELSEWHERE_WEIGHT } else { 1.0 };
         #[derive(Default)]
         struct Tally {
             score: f64,
@@ -788,8 +857,10 @@ impl CapturedHistory {
             runs_here: i64,
             project_runs: i64,
             kind_runs: i64,
+            tier: u8,
             last_run: f64,
             last_exit_code: i64,
+            failed_here: bool,
         }
         let mut tallies: HashMap<String, Tally> = HashMap::new();
         let mut answering: HashMap<String, bool> = HashMap::new();
@@ -838,30 +909,45 @@ impl CapturedHistory {
                     });
                 // Halves every two weeks, so habits outweigh one-offs without old habits winning forever.
                 let mut weight = 0.5f64.powf((now - started).max(0.0) / USAGE_HALF_LIFE);
-                if run_directory == here {
+                let tier = if run_directory == here {
                     weight *= 4.0;
+                    0
                 } else if in_project {
                     weight *= 3.0;
+                    1
                 } else if nested {
                     weight *= 2.0;
+                    2
                 } else if same_kind {
                     weight *= 1.5;
-                }
+                    3
+                } else {
+                    weight *= elsewhere;
+                    4
+                };
+                let mut failed = false;
                 if exit_code != 0 && !INTERRUPTED_EXIT_CODES.contains(&exit_code) {
                     let answers = *answering
                         .entry(command_key(&command, expanded.as_deref()))
                         .or_insert_with(|| answers_with_exit_code(primary));
                     if !(exit_code == 1 && answers) {
                         weight *= 0.25;
+                        failed = true;
                     }
                 }
                 let tally = tallies
                     .entry(command_key(&command, expanded.as_deref()))
                     .or_default();
+                tally.tier = if tally.runs == 0 {
+                    tier
+                } else {
+                    tally.tier.min(tier)
+                };
                 tally.score += weight;
                 tally.runs += 1;
                 if run_directory == here {
                     tally.runs_here += 1;
+                    tally.failed_here = failed;
                 }
                 if in_project {
                     tally.project_runs += 1;
@@ -873,19 +959,39 @@ impl CapturedHistory {
                 tally.last_exit_code = exit_code;
             }
         }
-        let mut scores: HashMap<String, f64> =
-            tallies.iter().map(|(k, t)| (k.clone(), t.score)).collect();
+        let mut scores: HashMap<String, f64> = tallies
+            .iter()
+            // The latest run here failed: demote within the tier, never drop.
+            .map(|(k, t)| {
+                (
+                    k.clone(),
+                    if local && t.failed_here {
+                        0.25 * t.score
+                    } else {
+                        t.score
+                    },
+                )
+            })
+            .collect();
         let previous = match context.and_then(|c| c.session.as_deref()) {
             Some(session) if uses(context, Signal::Transition) => {
                 self.previous_command(session, user, &db)?
             }
             _ => None,
         };
+        let mut scale = |d: Option<&str>| {
+            directory_scale(here, d, context, || {
+                directory_kind_memo(&mut kinds, d.unwrap_or_default())
+            })
+        };
         let followers = match &previous {
-            Some(previous) => self.followers(previous, user, &db)?,
+            Some(previous) => scale_followers(
+                self.followers_by_directory(previous, user, &db)?,
+                &mut scale,
+            ),
             None => HashMap::new(),
         };
-        let picks = self.picks(5_000, &db)?.weights(prefix, now);
+        let picks = self.picks(5_000, &db)?.weights_by(prefix, now, &mut scale);
         let why = apply_ranking_signals(
             &mut scores,
             prefix,
@@ -902,17 +1008,31 @@ impl CapturedHistory {
                 .get(command)
                 .map_or(f64::NEG_INFINITY, |t| t.last_run)
         };
+        let tier = |command: &str| {
+            if !local {
+                return 0;
+            }
+            tallies.get(command).map_or(4, |t| t.tier)
+        };
         ranked.sort_by(|a, b| {
-            b.1.total_cmp(&a.1)
+            tier(&a.0)
+                .cmp(&tier(&b.0))
+                .then_with(|| b.1.total_cmp(&a.1))
                 .then_with(|| last(&b.0).total_cmp(&last(&a.0)))
                 .then_with(|| a.0.cmp(&b.0))
         });
+        // The cap never cuts a command run in this directory.
+        let limit = if local {
+            limit.max(ranked.iter().filter(|(c, _)| tier(c) == 0).count())
+        } else {
+            limit
+        };
         Ok(ranked
             .into_iter()
             .take(limit)
             .map(|(command, score)| match tallies.get(&command) {
                 None => Suggestion {
-                    why: suggestion_why(0, 0, 0, None, why.get(&command)),
+                    why: suggestion_why(0, 0, 0, None, false, why.get(&command)),
                     expanded_command: command_parts(&command).1,
                     command: command_parts(&command).0,
                     score,
@@ -927,6 +1047,7 @@ impl CapturedHistory {
                         t.project_runs,
                         t.kind_runs,
                         kind,
+                        local && t.tier == 4,
                         why.get(&command),
                     ),
                     expanded_command: command_parts(&command).1,

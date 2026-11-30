@@ -210,7 +210,9 @@ try:
 
     # The picker's first draw: directory suggestions plus every command, most recent first.
     picked = raw({"v": V,"op":"pick","directory":"/repo","limit":3})
-    assert picked["ok"] and len(picked["suggestions"]) == 3, picked
+    # The limit never cuts commands run in this directory, so rows past it must all be local.
+    assert picked["ok"] and len(picked["suggestions"]) >= 3, picked
+    assert all(s["runsHere"] for s in picked["suggestions"][3:]), picked
     assert len(picked["recent"]) == len(set(picked["recent"])) and picked["suggestions"][0]["command"] in picked["recent"]
     assert raw({"v": V,"op":"pick","directory":"relative"})["error"]["code"] == "bad_request"
 

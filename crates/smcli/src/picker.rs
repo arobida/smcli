@@ -96,6 +96,8 @@ impl Default for FileResults {
 pub struct Picker {
     pub full: Vec<String>,
     pub suggested: Vec<String>,
+    /// Why a suggested row is there ("used elsewhere"), shown dimmed after it.
+    pub labels: HashMap<String, String>,
     pub suggested_view: bool,
     pub query: String,
     pub mode: Mode,
@@ -149,6 +151,7 @@ impl Picker {
         Self {
             full,
             suggested,
+            labels: HashMap::new(),
             suggested_view: false,
             query,
             mode: Mode::History,
@@ -894,6 +897,11 @@ pub fn run(
                                 ));
                             }
                             line.extend(if sel && !compact { plain(spans) } else { spans });
+                            if let Some(label) =
+                                picker.labels.get(c).filter(|_| picker.suggested_view)
+                            {
+                                line.push(Span::styled(format!("  {label}"), MUTED));
+                            }
                             if compact && picker.suggested_view && starred.contains(c) {
                                 line.push(Span::raw(" ✨"));
                             }
