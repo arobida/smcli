@@ -1498,7 +1498,7 @@ mod tests {
         let text = std::fs::read_to_string(&tokenizer).unwrap();
         std::fs::write(
             &tokenizer,
-            text.replace("\"max_length\":512", "\"max_length\":513"),
+            text.replace("\"max_length\":8192", "\"max_length\":8193"),
         )
         .unwrap();
         f.use_model(&model);
@@ -2151,7 +2151,7 @@ mod tests {
         let tokenizer = model.join("tokenizer.json");
         let modified = std::fs::metadata(&tokenizer).unwrap().modified().unwrap();
         let text = std::fs::read_to_string(&tokenizer).unwrap();
-        let changed = text.replace("\"max_length\":512", "\"max_length\":513");
+        let changed = text.replace("\"max_length\":8192", "\"max_length\":8193");
         assert_ne!(changed, text);
         assert_eq!(changed.len(), text.len());
         std::thread::sleep(Duration::from_millis(10));
