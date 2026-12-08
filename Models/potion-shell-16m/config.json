@@ -1,5 +1,0 @@
-{
-    "max_length": 512,
-    "normalize": true,
-    "embedding_dtype": "float16"
-}

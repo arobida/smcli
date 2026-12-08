@@ -1,0 +1,5 @@
+{
+    "max_length": 8192,
+    "normalize": true,
+    "embedding_dtype": "int8"
+}

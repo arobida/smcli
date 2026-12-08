@@ -21,7 +21,7 @@ Production scripts for building, installing, benchmarking, cleaning, and legal-n
 
 ## Invariants
 
-- `install.sh` is macOS-only; Linux installs copy binaries and `potion-shell-16m/` manually (see [`docs/install.md`](../docs/install.md)).
+- `install.sh` is macOS-only; Linux installs copy binaries and `blink-shell/` manually (see [`docs/install.md`](../docs/install.md)).
 - `install.sh` and `uninstall.sh` only touch the marked `# >>> smcli >>>` / `# <<< smcli <<<` block in shell startup files; hand-added `shell-init` lines are reported but not removed.
 - `gen-notices.py` only reads dependency sources and license files; it never interprets license text as legal advice.
 - `bench-baseline.py` uses synthetic data and never reads the user's real history.
@@ -31,7 +31,7 @@ Production scripts for building, installing, benchmarking, cleaning, and legal-n
 - `bench-baseline.py`: creates temporary directories/seeds a synthetic SQLite database, imports fixture history, starts/stops `smcli-service`, allocates PTYs, appends to `agents/reference/baselines.jsonl`.
 - `clean-dist.sh`: deletes files in `dist/`.
 - `gen-notices.py`: runs `cargo metadata`, reads crate sources and license files, overwrites `THIRD_PARTY_NOTICES.md`.
-- `install.sh`: copies `smcli`, `smcli-service`, `potion-shell-16m/`, and `uninstall.sh` into the prefix; appends shell hooks to `.zshrc`/`.bashrc`/`config.fish`; runs `smcli init`; optionally imports Atuin history; starts the service.
+- `install.sh`: copies `smcli`, `smcli-service`, `blink-shell/`, and `uninstall.sh` into the prefix; appends shell hooks to `.zshrc`/`.bashrc`/`config.fish`; runs `smcli init`; optionally imports Atuin history; starts the service.
 - `uninstall.sh`: by default exports the selected database using `sqlite3` and, when the CLI exists, JSON history; an attempted export failure stops removal. It attempts to stop the selected database’s service, removes hooks and binaries, and deletes the selected database, search index and config. `--keep-data` skips export and preserves data/settings; `--no-export` deletes without backup. When deleting data it also removes every `service-*` entry in the selected/default runtime directories, potentially affecting other database instances whose services were not stopped.
 
 ## Verification

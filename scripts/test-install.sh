@@ -23,10 +23,10 @@ done
 [[ -L $home/.zshrc ]] || fail "install replaced startup symlink"
 [[ $(stat -f %Lp "$home/zshrc-target") == 640 ]] || fail "install changed startup permissions"
 # An incomplete model is rejected before either existing executable is replaced.
-mkdir -p "$home/incomplete/potion-shell-16m"
+mkdir -p "$home/incomplete/blink-shell"
 cp "$from/smcli" "$home/incomplete/smcli"
 cp "$from/smcli-service" "$home/incomplete/smcli-service"
-printf x > "$home/incomplete/potion-shell-16m/model.safetensors"
+printf x > "$home/incomplete/blink-shell/model.safetensors"
 cp "$home/bin/smcli" "$home/old-smcli"
 cp "$home/bin/smcli-service" "$home/old-service"
 bash scripts/install.sh --from "$home/incomplete" --prefix "$home/bin" --shells none --yes > "$home/out" 2>&1 \
@@ -38,7 +38,7 @@ mkdir "$home/fail-tools"
 real_cp=$(command -v cp)
 cat > "$home/fail-tools/cp" <<EOF
 #!/bin/bash
-case "\$*" in *potion-shell-16m*) exit 1 ;; esac
+case "\$*" in *blink-shell*) exit 1 ;; esac
 exec "$real_cp" "\$@"
 EOF
 chmod +x "$home/fail-tools/cp"
@@ -48,7 +48,7 @@ PATH="$home/fail-tools:$PATH" bash scripts/install.sh --from "$from" --prefix "$
     && fail "install should fail when staging model fails"
 cmp "$home/old-smcli" "$home/bin/smcli" || fail "failed staging replaced smcli"
 cmp "$home/old-service" "$home/bin/smcli-service" || fail "failed staging replaced service"
-[[ -f $home/bin/potion-shell-16m/model.safetensors ]] || fail "failed staging removed model"
+[[ -f $home/bin/blink-shell/model.safetensors ]] || fail "failed staging removed model"
 rm "$home/fail-tools/cp"
 # A failed filter must not truncate the symlink target on either install or uninstall.
 printf '#!/bin/bash\nexit 1\n' > "$home/fail-tools/awk"
@@ -84,7 +84,7 @@ HOME="$home" bash scripts/install.sh --from "$from" --prefix "$home/bin" --shell
     || { cat "$home/out"; fail "install with --atuin yes failed"; }
 HOME="$home" SMCLI_SERVICE=off "$home/bin/smcli" history | grep -q 'echo from-atuin' || { cat "$home/out"; fail "Atuin history not imported"; }
 for f in smcli smcli-service smcli-uninstall; do [[ -x $home/bin/$f ]] || fail "$f not installed"; done
-[[ -f $home/bin/potion-shell-16m/model.safetensors ]] || fail "model not installed"
+[[ -f $home/bin/blink-shell/model.safetensors ]] || fail "model not installed"
 for f in .zshrc .bashrc .config/fish/config.fish; do
     [[ $(grep -c '^# >>> smcli >>>$' "$home/$f") == 1 ]] || fail "$f should hold one smcli block"
     grep -q "$home/bin/smcli' shell-init" "$home/$f" || fail "$f does not load the installed smcli"
@@ -325,7 +325,7 @@ PY
 [[ $(sqlite3 "$home/export/history.db" "SELECT count(*) FROM commands WHERE command = 'echo exported-marker'") == 1 ]] \
     || fail "database copy is missing the recorded command"
 [[ -f $home/export/config.json ]] || fail "settings not exported"
-for f in bin/smcli bin/smcli-service bin/smcli-uninstall bin/potion-shell-16m bin/smcli-data .local/state/smcli .config/smcli; do
+for f in bin/smcli bin/smcli-service bin/smcli-uninstall bin/blink-shell bin/smcli-data .local/state/smcli .config/smcli; do
     [[ ! -e $home/$f ]] || fail "$f was not removed"
 done
 [[ -x $home/bin/tldr ]] || fail "uninstall removed the user's tldr file"

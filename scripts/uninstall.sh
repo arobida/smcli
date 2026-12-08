@@ -234,7 +234,7 @@ if [[ -z $keep_data ]]; then
 fi
 
 # 5. The rest of the install, this script last.
-rm -rf "$prefix/potion-shell-16m"
+rm -rf "$prefix/blink-shell" "$prefix/potion-shell-16m"
 rm -rf "$prefix/smcli-data"
 # Old layout: delete only the files smcli shipped, and the folder only if that empties it.
 for old in "tldr tldr.jsonl LICENSE.md" "cheat cheat.jsonl LICENSE.txt"; do

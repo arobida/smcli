@@ -6,7 +6,7 @@ use std::{
 use anyhow::{Context, Result};
 use model2vec_rs::model::StaticModel;
 
-/// potion-shell-16m (fine-tuned potion-code-16M-v2), shipped as a folder beside the binaries or loaded from a directory. Load once per process; embed in batches.
+/// blink-shell (fine-tuned blink-code-16M-int8), shipped as a folder beside the binaries or loaded from a directory. Load once per process; embed in batches.
 #[derive(Clone)]
 pub struct Potion {
     model: StaticModel,
@@ -114,9 +114,9 @@ impl Potion {
         })
     }
 
-    pub const NAME: &str = "potion-shell-16m";
+    pub const NAME: &str = "blink-shell";
 
-    /// The default model: a `potion-shell-16m` folder beside the executable (dist/ or the install prefix),
+    /// The default model: a `blink-shell` folder beside the executable (dist/ or the install prefix),
     /// else the checkout's `Models/` for dev builds and tests. One copy serves both binaries.
     pub fn bundled() -> Result<Self> {
         let directory = Self::bundled_dir().ok_or_else(|| {
@@ -389,7 +389,7 @@ mod tests {
     fn identity_is_stable() {
         assert_eq!(
             Potion::describe(None).unwrap().identity,
-            "b328dc29a5ea20ee6c"
+            "b390aaa9c89e0bb616"
         );
     }
 

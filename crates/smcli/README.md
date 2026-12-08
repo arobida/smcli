@@ -17,7 +17,7 @@ Per the workspace architecture, **this crate does not link `fff-search`**; file/
 - `Cargo.toml` declares the crate and its dependencies (`clap`, `crossterm`, `ratatui`, `smcli-core`, `smcli-search`, etc.).
 - `src/usage.txt` is embedded as the usage string (`cli/mod.rs:USAGE`).
 - All source modules live under `src/`; there are no public library exports — the crate is an executable.
-- The default model is bundled as `potion-shell-16m/` beside the executable; dev builds and tests fall back to `../../Models/potion-shell-16m`.
+- The default model is bundled as `blink-shell/` beside the executable; dev builds and tests fall back to `../../Models/blink-shell`.
 
 ## Subdirectories & System Boundaries
 
@@ -25,7 +25,7 @@ Per the workspace architecture, **this crate does not link `fff-search`**; file/
 
 ## Invariants
 
-- The default bundled installation places `smcli`, `smcli-service` and `potion-shell-16m/` side by side. An absolute `SMCLI_SERVICE_BIN` overrides the service binary; configured `potionPath` selects another model, and development builds can fall back to the checkout model.
+- The default bundled installation places `smcli`, `smcli-service` and `blink-shell/` side by side. An absolute `SMCLI_SERVICE_BIN` overrides the service binary; configured `potionPath` selects another model, and development builds can fall back to the checkout model.
 - History, suggestions, completion and file pickers retain local fallbacks when the service is unavailable. History search uses keyword matching and `@@` uses word ranking; neither loads the model, and service-only fff evidence is unavailable (`src/cli/`, `LocalFileSearch`).
 - Native shell history files are read-only everywhere in the system.
 - The service client identifies the service executable by path/mtime/size and replaces only an older or same-path service; a newer incompatible one is left running and requests fall back in-process (`smcli_core::service_location::build`, `service_client::ServiceClient`).
