@@ -533,16 +533,13 @@ impl HistorySearch {
                 Some(&self.potion.vocabulary),
             );
             let vector = self.potion.embed(&[prepared.embedding_query()]).remove(0);
+            let pool = (limit * 4).max(40);
+            let index_filter_active = index_filter(active)
+                .map(|f| filter_from_json(&f))
+                .transpose()?;
             let mut hits: Vec<Hit> = commands
                 .raw()
-                .find_nearest(
-                    "embedding",
-                    &vector,
-                    (limit * 4).max(40),
-                    index_filter(active)
-                        .map(|f| filter_from_json(&f))
-                        .transpose()?,
-                )?
+                .find_nearest("embedding", &vector, pool, index_filter_active.clone())?
                 .into_iter()
                 .filter_map(|hit| {
                     let Some(Value::Str(key)) = hit.document.get("command") else {
@@ -554,6 +551,41 @@ impl HistorySearch {
                     ))
                 })
                 .collect();
+            // Dense top-k can miss a lexical match with a weaker embedding (blink-shell). Pull
+            // keyword hits into the pool and score them with the same absolute cosine.
+            let text = ShellTokenizer::encoded(&prepared.embedding_query());
+            if !text.is_empty() {
+                let mut seen: HashSet<String> = hits.iter().map(|(e, _)| e.key()).collect();
+                let mut missing = Vec::new();
+                for hit in commands.raw().search_text_with(
+                    "terms",
+                    &text,
+                    pool,
+                    &Default::default(),
+                    index_filter_active,
+                )? {
+                    let Some(Value::Str(key)) = hit.document.get("command") else {
+                        continue;
+                    };
+                    if !seen.insert(key.clone()) {
+                        continue;
+                    }
+                    if let Some(entry) = corpus.get(key.as_str()).filter(|e| active.allows(e)) {
+                        missing.push(entry.clone());
+                    }
+                }
+                if !missing.is_empty() {
+                    let vectors = self
+                        .potion
+                        .embed(&missing.iter().map(embedding_text).collect::<Vec<_>>());
+                    hits.extend(
+                        missing
+                            .into_iter()
+                            .zip(vectors)
+                            .map(|(entry, v)| (entry, cosine(&vector, &v))),
+                    );
+                }
+            }
             let matches = command_index
                 .map(|index| {
                     index

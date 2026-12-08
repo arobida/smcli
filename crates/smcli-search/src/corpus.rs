@@ -764,8 +764,11 @@ fn head_match(entry: &SearchEntry, query: &PreparedQuery) -> bool {
         })
 }
 const SAME_KIND_WEIGHT: f64 = 0.2;
-pub(crate) const INTENT_HERE_WEIGHT: f64 = 0.01;
-pub(crate) const INTENT_HERE_CAP: f64 = 0.04;
+/// Flat directory-local boost: blink-shell cosine gaps for same-token commands (~0.18 on
+/// `build` → cargo vs swift) need a full HERE hit, but scaling by `ln(runs_here)` lets a
+/// heavy local habit (e.g. `git commit --amend`) drown intent paraphrases whose true hit
+/// only ran once here. Any local use gets the same lift.
+pub(crate) const INTENT_HERE_CAP: f64 = 0.22;
 pub(crate) const INTENT_PROJECT_WEIGHT: f64 = 0.01;
 pub(crate) const INTENT_PROJECT_CAP: f64 = 0.02;
 pub(crate) const INTENT_KIND_WEIGHT: f64 = 0.005;
@@ -774,7 +777,14 @@ pub(crate) const INTENT_FRECENCY_WEIGHT: f64 = 0.005;
 pub(crate) const INTENT_FRECENCY_CAP: f64 = 0.03;
 pub(crate) const INTENT_HEAD_WEIGHT: f64 = 0.02;
 pub(crate) const INTENT_COVERAGE_WEIGHT: f64 = 0.005;
+/// Shared cap for non-here context boosts; here is applied separately so it can clear larger gaps.
 pub(crate) const INTENT_BOOST_CAP: f64 = 0.10;
+/// Additive squared query-term coverage so multi-word lexical overlap can beat a lone dense
+/// neighbour (e.g. "bar tests" → FooBarTests over `run Bar`) without rescaling cosine (which
+/// would invalidate the context-cap unit tests and over-boost single-token habits).
+/// Applied only when at least two meaningful query terms hit, so a lone shared word like
+/// `run` cannot overturn a better semantic neighbour.
+pub(crate) const INTENT_LEXICAL_WEIGHT: f64 = 0.40;
 /// Hybrid-rerank bonus per unit of query coverage for a project script or test; history run by the project's
 /// tool gets half.
 const SCRIPT_WEIGHT: f64 = 0.8;
@@ -897,11 +907,18 @@ pub(crate) fn rerank_intent_with_affinity(
         .enumerate()
         .map(|(offset, (mut entry, cosine))| {
             let mut why = vec!["semantic match".into()];
-            let mut boost =
-                (INTENT_HERE_WEIGHT * (entry.runs_here.max(0) as f64).ln_1p()).min(INTENT_HERE_CAP);
+            let coverage = entry_coverage_prepared(&entry, &meaningful);
+            // Flat here: one local run is enough to clear blink-scale neighbour gaps; more runs
+            // must not keep stacking (habits would outrank better semantic matches).
+            let here = if entry.runs_here > 0 {
+                INTENT_HERE_CAP
+            } else {
+                0.0
+            };
             if entry.runs_here > 0 {
                 why.push("used here".into());
             }
+            let mut boost = 0.0;
             if uses(signals.context.as_ref(), Signal::Project) {
                 boost += (INTENT_PROJECT_WEIGHT * (entry.runs_project.max(0) as f64).ln_1p())
                     .min(INTENT_PROJECT_CAP);
@@ -924,7 +941,7 @@ pub(crate) fn rerank_intent_with_affinity(
             if head_match(&entry, query) {
                 boost += INTENT_HEAD_WEIGHT;
             }
-            boost += INTENT_COVERAGE_WEIGHT * entry_coverage_prepared(&entry, &meaningful);
+            boost += INTENT_COVERAGE_WEIGHT * coverage;
             if project_commands.contains(entry.command.as_str()) {
                 boost += INTENT_TASK_WEIGHT;
             } else if entry.runs > 0
@@ -954,7 +971,16 @@ pub(crate) fn rerank_intent_with_affinity(
             if config_boost > 0.0 {
                 why.push("project config match".into());
             }
-            let mut score = cosine + boost.min(INTENT_BOOST_CAP) + config_boost;
+            // Multi-term lexical overlap (e.g. "bar"+"tests") can beat a dense near-miss; a single
+            // shared word must not. Keep here outside the shared context cap so directory-local
+            // commands clear blink-scale gaps.
+            let matched_terms = coverage * meaningful.terms.len() as f64;
+            let lexical = if matched_terms >= 2.0 {
+                INTENT_LEXICAL_WEIGHT * coverage.powi(2)
+            } else {
+                0.0
+            };
+            let mut score = cosine + lexical + here + boost.min(INTENT_BOOST_CAP) + config_boost;
             // Same failure handling as hybrid rerank: demote without dropping.
             if entry.source == "captured" && entry.runs > 0 {
                 let success_rate = entry.successes as f64 / entry.runs as f64;
@@ -1523,20 +1549,44 @@ mod tests {
 
     #[test]
     fn vector_context_cannot_bridge_more_than_the_cap_and_ties_are_stable() {
+        // Query terms must not appear in the candidate commands: lexical coverage is a separate
+        // additive signal and would otherwise mask the context-cap behaviour under test.
         let query = prepare_intent_query("pi", &HashSet::new(), None);
+        // Non-here context (frecency/project) stays under INTENT_BOOST_CAP; here is separate.
         let weak = SearchEntry {
-            runs_here: 1_000_000,
+            runs_here: 0,
             runs_project: 1_000_000,
             frecency: 1_000_000.0,
-            ..SearchEntry::new("pi", 1_000_000, "captured")
+            ..SearchEntry::new("left", 1_000_000, "captured")
         };
-        let strong = SearchEntry::new("other", 0, "native");
+        let strong = SearchEntry::new("right", 0, "native");
         let hits = rerank_intent(
             vec![(weak, 0.4), (strong, 0.4 + INTENT_BOOST_CAP + 0.001)],
             &query,
             &SearchSignals::default(),
         );
-        assert_eq!(hits[0].command, "other");
+        assert_eq!(hits[0].command, "right");
+        let local = SearchEntry {
+            runs_here: 1_000_000,
+            successes: 1,
+            ..SearchEntry::new("here", 1, "captured")
+        };
+        let distant = SearchEntry::new("away", 0, "native");
+        let hits = rerank_intent(
+            vec![
+                (local.clone(), 0.4),
+                (distant.clone(), 0.4 + INTENT_HERE_CAP - 0.001),
+            ],
+            &query,
+            &SearchSignals::default(),
+        );
+        assert_eq!(hits[0].command, "here");
+        let hits = rerank_intent(
+            vec![(local, 0.4), (distant, 0.4 + INTENT_HERE_CAP + 0.001)],
+            &query,
+            &SearchSignals::default(),
+        );
+        assert_eq!(hits[0].command, "away");
         let hits = rerank_intent(
             vec![
                 (SearchEntry::new("first", 0, "native"), 0.5),

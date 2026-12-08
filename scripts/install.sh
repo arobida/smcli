@@ -34,7 +34,7 @@ done
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 
-[[ $(uname) == Darwin ]] || die "the installer is macOS-only; on Linux, copy smcli, smcli-service, the potion-shell-16m/ folder and the smcli-data/ folder into the same directory manually."
+[[ $(uname) == Darwin ]] || die "the installer is macOS-only; on Linux, copy smcli, smcli-service, the blink-shell/ folder and the smcli-data/ folder into the same directory manually."
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ $prefix == /* ]] || prefix="$PWD/$prefix"
 
@@ -54,10 +54,10 @@ fi
 [[ -x $from/smcli && -x $from/smcli-service ]] || die "$from must hold executable smcli and smcli-service"
 
 # Validate and stage every required artifact before touching the existing installation.
-model="$from/potion-shell-16m"
-[[ -d $model ]] || model="$here/../Models/potion-shell-16m"
+model="$from/blink-shell"
+[[ -d $model ]] || model="$here/../Models/blink-shell"
 for file in model.safetensors tokenizer.json config.json; do
-    [[ -s $model/$file ]] || die "missing or empty potion-shell-16m/$file beside $from/smcli"
+    [[ -s $model/$file ]] || die "missing or empty blink-shell/$file beside $from/smcli"
 done
 tldr="$from/smcli-data/tldr"
 [[ -d $tldr ]] || tldr="$here/../Data/tldr"
@@ -74,7 +74,7 @@ for name in smcli smcli-service; do
     chmod 755 "$stage/$name"
     xattr -d com.apple.quarantine "$stage/$name" 2>/dev/null || true
 done
-cp -RL "$model" "$stage/potion-shell-16m"
+cp -RL "$model" "$stage/blink-shell"
 mkdir "$stage/smcli-data"
 cp -RL "$tldr" "$stage/smcli-data/tldr"
 [[ -s $cheat/cheat.jsonl ]] && cp -RL "$cheat" "$stage/smcli-data/cheat"
@@ -86,8 +86,8 @@ cp -RL "$tldr" "$stage/smcli-data/tldr"
 for name in smcli smcli-service; do
     mv -f "$stage/$name" "$prefix/$name"
 done
-rm -rf "$prefix/potion-shell-16m"
-mv "$stage/potion-shell-16m" "$prefix/potion-shell-16m"
+rm -rf "$prefix/blink-shell" "$prefix/potion-shell-16m"
+mv "$stage/blink-shell" "$prefix/blink-shell"
 rm -rf "$prefix/smcli-data"
 mv "$stage/smcli-data" "$prefix/smcli-data"
 # Old layout: delete only the files smcli shipped, and the folder only if that empties it.

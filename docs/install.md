@@ -7,7 +7,7 @@ smcli is two executables that must stay side by side:
   memory and powers the file and grep picker. `smcli` finds it in its own directory (`smcli` → `smcli-service`,
   `smcli-<build>` → `smcli-service-<build>`); set `SMCLI_SERVICE_BIN` to an absolute path to override.
 
-Both depend only on system libraries; the fff file-search library is built in. The Potion search model is shipped separately in the `potion-shell-16m/` folder beside both executables, and the command examples in the `smcli-data/` folder (`tldr` and `cheat` inside it).
+Both depend only on system libraries; the fff file-search library is built in. The blink-shell search model is shipped separately in the `blink-shell/` folder beside both executables, and the command examples in the `smcli-data/` folder (`tldr` and `cheat` inside it).
 
 Requirements: macOS 14 or later (Linux support coming soon!). Bash 4+ for the picker keys (macOS's `/bin/bash` 3.2 still records history, without
 keys), any recent Zsh, or Fish.
@@ -27,7 +27,7 @@ keys), any recent Zsh, or Fish.
 - It asks for the picker keys and search model.
 - It starts the service.
 
-``` sh
+```sh
 ./install.sh                 # from an unpacked release (the binaries sit beside it)
 scripts/install.sh           # from a source checkout: builds with `make release` first (needs Rust)
 ```
@@ -42,7 +42,7 @@ scripts/install.sh           # from a source checkout: builds with `make release
 
 The hooks go in a marked block at the end of each file, so they load after other tools that bind keys:
 
-``` sh
+```sh
 # >>> smcli >>>
 # Added by smcli install.sh; remove with smcli-uninstall. Keep it below other tools that bind keys.
 eval "$('/Users/you/.local/bin/smcli' shell-init zsh)"
@@ -62,10 +62,10 @@ Open a new terminal afterwards. The rest of this page is the same steps done by 
 
 1. Unpack the release archive and copy both executables to one directory on your `PATH`:
 
-   ``` sh
+   ```sh
    mkdir -p ~/.local/bin
    cp smcli smcli-service ~/.local/bin/
-   cp -R potion-shell-16m smcli-data ~/.local/bin/
+   cp -R blink-shell smcli-data ~/.local/bin/
    ```
 
    Keep them together. Moving only `smcli` leaves it without its service: commands still work, but more slowly,
@@ -74,7 +74,7 @@ Open a new terminal afterwards. The rest of this page is the same steps done by 
 2. If macOS blocks a downloaded binary ("cannot be opened because the developer cannot be verified"), clear the
    quarantine flag:
 
-   ``` sh
+   ```sh
    xattr -d com.apple.quarantine ~/.local/bin/smcli ~/.local/bin/smcli-service
    ```
 
@@ -91,7 +91,7 @@ Tools:
 
 Build:
 
-``` sh
+```sh
 git clone <repository> smcli && cd smcli
 make fresh
 ```
@@ -104,7 +104,7 @@ symlinks, because your shell hooks may point at them.
 Point your shell at the `dist/smcli` symlink, not at a timestamped file, so every rebuild is picked up by new
 shells:
 
-``` sh
+```sh
 # in ~/.zshrc (use the absolute path of your checkout)
 eval "$("$HOME/Dev/smcli/dist/smcli" shell-init zsh)"
 ```
@@ -130,7 +130,7 @@ Then continue with [Set up your shell](#set-up-your-shell).
 
 1. **Choose the picker keys and the search model:**
 
-   ``` sh
+   ```sh
    smcli init
    ```
 
@@ -145,11 +145,11 @@ Then continue with [Set up your shell](#set-up-your-shell).
    ```
 
    Up always opens the picker. On an empty line in Bash and Zsh, Left opens the same history search as Ctrl-R and Right opens directory suggestions. A line that already has text keeps normal arrow movement. The default embedding model is the
-   potion-shell-16m model, installed in the `potion-shell-16m/` folder beside the executables.
+   blink-shell model, installed in the `blink-shell/` folder beside the executables.
 
    For scripts and dotfiles, use flags instead; they never ask:
 
-   ``` sh
+   ```sh
    smcli init --keys ctrl-r,left,right     # or ctrl-r, left, right, none
    smcli init --default --keys ctrl-r   # model and keys together
    ```
@@ -176,7 +176,7 @@ Then continue with [Set up your shell](#set-up-your-shell).
 
 3. **Open a new terminal and check:**
 
-   ``` sh
+   ```sh
    smcli health            # search index and model
    smcli service status    # the background service (it starts on first use)
    ```
@@ -202,7 +202,7 @@ The history database moved from `~/.local/share/smcli/history.db` to `~/.local/s
 
 ## Uninstall
 
-``` sh
+```sh
 smcli-uninstall
 ```
 

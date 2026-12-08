@@ -222,7 +222,7 @@ mod tests {
         let model = root.join("model");
         std::fs::create_dir_all(&model)?;
         let model = std::fs::canonicalize(model)?;
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Models/potion-shell-16m");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Models/blink-shell");
         for file in ["config.json", "tokenizer.json"] {
             std::fs::copy(source.join(file), model.join(file))?;
         }
@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(database, db);
         let service = ServiceClient::new(&database, &env, Path::new("/missing/smcli"));
         let model = std::fs::canonicalize(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Models/potion-shell-16m"),
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Models/blink-shell"),
         )
         .unwrap();
         let abs = model.to_string_lossy().into_owned();

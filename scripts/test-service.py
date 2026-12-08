@@ -268,9 +268,9 @@ try:
         assert services() == [], value
     assert rows() == 240, rows()
     # Model-free CLI paths work with only the safetensors header; changing to that model still fails validation.
-    model_source = Path(smcli).parent / "potion-shell-16m"
+    model_source = Path(smcli).parent / "blink-shell"
     if not model_source.is_dir():
-        model_source = Path(__file__).resolve().parent.parent / "Models" / "potion-shell-16m"
+        model_source = Path(__file__).resolve().parent.parent / "Models" / "blink-shell"
     header_model = Path(root) / "header-model"
     header_model.mkdir()
     for filename in ("config.json", "tokenizer.json"):
@@ -643,7 +643,7 @@ try:
     # The index manager lists both, marks the current one, and --prune deletes only the other model's.
     listed = {i["name"]: i["current"] for i in json.loads(run("indexes", "--json", SMCLI_SERVICE="0").stdout)}
     # The command-completion index (named by its bundled sources) is listed too, and is current.
-    bundled = [name for name in listed if name.startswith("rs-examples-v1-potion-shell-16m-b3")]
+    bundled = [name for name in listed if name.startswith("rs-examples-v1-blink-shell-b3")]
     assert len(bundled) == 1, listed
     assert listed == {"rs-commands-v4-potion-othermodel-d256": False, current.split(".")[0]: True, bundled[0]: True}, listed
     run("indexes", "--prune", SMCLI_SERVICE="0")

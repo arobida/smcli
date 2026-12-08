@@ -19,7 +19,7 @@ release:
 	cp $${CARGO_TARGET_DIR:-target}/release/smcli-service $(DIST)/smcli-service-$(STAMP)
 	ln -sf smcli-$(STAMP) $(DIST)/smcli
 	ln -sf smcli-service-$(STAMP) $(DIST)/smcli-service
-	rm -rf $(DIST)/potion-shell-16m && cp -R Models/potion-shell-16m $(DIST)/potion-shell-16m
+	rm -rf $(DIST)/blink-shell && cp -R Models/blink-shell $(DIST)/blink-shell
 	rm -rf $(DIST)/smcli-data && mkdir -p $(DIST)/smcli-data
 	cp -R Data/tldr $(DIST)/smcli-data/tldr
 	cp -R Data/cheat $(DIST)/smcli-data/cheat

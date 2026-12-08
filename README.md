@@ -4,7 +4,7 @@ Read your saved Bash, Zsh and Fish commands, and — with an opt-in shell hook �
 metadata native history doesn't reliably keep: the working directory, exit code,
 start time, duration, user, host, and terminal session. Search commands with keyword
 and semantic matching, or rank captured commands for your current directory.
-Search uses potion-shell-16m (potion-code-16M-v2 fine-tuned on shell commands), a static model shipped beside the binaries (about 33 MB, MIT licensed,
+Search uses blink-shell (blink-code-16M-int8 fine-tuned on shell commands), a static model shipped beside the binaries (about 16 MB, MIT licensed,
 see `Models/`). smcli runs on macOS. Linux support coming soon! If the service is unavailable, history search uses keyword matching and `@@` ranks existing examples by words; no embedding model is loaded in the CLI.
 
 > [!NOTE]
@@ -15,7 +15,7 @@ see `Models/`). smcli runs on macOS. Linux support coming soon! If the service i
 
 When a history command names paths, press **Ctrl-E** in the picker to replace detected paths with `@` placeholders and open the files picker on the first one. Enter fills it with a quoted path and leaves the command on the prompt; it never runs the command. Move to another `@` and press Tab to pick that path.
 
-``` sh
+```sh
 $ make release
 $ dist/smcli history
 ==> /Users/you/.zsh_history <==
@@ -32,7 +32,7 @@ git reset --soft HEAD~1
 
 ## Remember more than your shell does
 
-``` sh
+```sh
 $ dist/smcli suggest
 # ^^ no output if you haven't captured or imported any commands
 
@@ -85,7 +85,7 @@ showing 12 results:
 See **[docs/install.md](docs/install.md)** to install a release or build from source, set up Zsh, Bash or Fish,
 choose the picker keys, and upgrade or uninstall. In short:
 
-``` sh
+```sh
 scripts/install.sh       # build (needs Rust and a C toolchain), install, hook your shell, start the service
 smcli-uninstall          # export your history, then remove everything
 ```
@@ -94,7 +94,7 @@ Linux support coming soon!
 
 ## Usage
 
-``` sh
+```sh
 smcli history                 # native history by file, then captured records
 smcli history --json          # captured records only, as JSON
 smcli search [query...]       # --limit N, --json, filters below
@@ -115,7 +115,7 @@ smcli prune [--dry-run]       # delete stored commands that current filters reje
 
 Run `smcli` with no arguments in a terminal for an interactive menu. For the rest:
 
-``` sh
+```sh
 $ smcli --help
 ```
 
@@ -123,11 +123,11 @@ $ smcli --help
 
 Local snapshot measured on 2026-11-03 on a MacBookPro18,3 (Apple Silicon, arm64), macOS 27.2, using the installed binaries and an existing personal history. Sizes use MiB (1,048,576 bytes); these are workload-specific measurements, not fixed requirements.
 
-| Component                                         | Size      |
-| ------------------------------------------------- | --------- |
-| CLI binary (`smcli`)                              | 13.02 MiB |
-| Service binary (`smcli-service`)                  | 15.90 MiB |
-| Shared potion-shell-16m model folder (disk usage) | 31.98 MiB |
+| Component                                    | Size      |
+| -------------------------------------------- | --------- |
+| CLI binary (`smcli`)                         | 13.02 MiB |
+| Service binary (`smcli-service`)             | 15.90 MiB |
+| Shared blink-shell model folder (disk usage) | 16.23 MiB |
 
 The measured installation had two current index/cache files:
 
@@ -159,7 +159,7 @@ Search measurements used `smcli search 'git status' --limit 5 --json` through th
   prefixes are removed, Zsh escaped bytes are decoded, and Fish `- cmd:` records are decoded. The source files aren't changed.
 - Search combines captured commands and native history, treating each native line as an
   entry (not reconstructing multiline commands). It ranks distinct commands by fusing
-  BM25 keywords (whole words like `--soft` and their pieces) with potion-shell-16m
+  BM25 keywords (whole words like `--soft` and their pieces) with blink-shell
   embeddings. Semantic matches aren't guaranteed.
 - Literal queries (flags, paths, revisions like `HEAD~1`, or a short query led by a program in
   your history) weight keywords more; plain-language requests fuse both legs by rank.
@@ -169,7 +169,7 @@ Search measurements used `smcli search 'git status' --limit 5 --json` through th
   programs, are not failures). Usage scales with relevance, so habits lift strong matches
   without surfacing weak ones; failed commands are demoted, not hidden. Text
   results show why a command ranked (`exact words`, `used here`, `recent`, …).
-- potion-shell-16m runs natively (WordPiece tokens, mean of float16 rows, normalize;
+- blink-shell runs natively (WordPiece tokens, mean of int8 rows, normalize;
   no network pass). It is shipped in a model folder beside the binaries,
   so there is nothing to download; `init --potion DIR` points at another copy. Being a static model, it embeds only the command and its intent,
   not the labels below; word order is lost (`cp a b` equals `cp b a`), so keywords matter.
@@ -231,7 +231,7 @@ Project-index ranking switches are controlled by `SMCLI_RANKING_OFF`: `index`, `
 
 ## Test
 
-``` sh
+```sh
 $ make test
 ```
 
@@ -245,7 +245,7 @@ editing, run one slice, for example `make test-rust PKG=smcli-core FILTER=histor
 
 Before changing shell transports or search ownership:
 
-``` sh
+```sh
 make baseline       # release CLI; synthetic 1k/10k/100k histories, appends to agents/reference/baselines.jsonl
 make test-service   # service and file-search black-box checks
 ```
