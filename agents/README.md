@@ -8,6 +8,10 @@ Working notes, reviews and reference material for agents. Nothing here is built 
 - `baseline.md` — benchmark method, historical Swift-era latency numbers and the pinned fff verification notes.
 - `fff-licenses.md` — transitive license audit for the pinned fff, its Rust crates and bundled C code.
 - `commits.md` — stage, caveman-commit messages, and push-to-remote runbook for agents.
+- `manpage-completion.md` — research on using installed manual pages (shell-lsp's approach) as the `@@` command source, with tldr and cheat as a supplement.
+- `warp-repos.md` — research on which warpdotdev repositories can improve smcli: command-signatures, workflows, command-corrections, warp and the vte fork, with licenses and verdicts.
+- `ezlo.md` — research on denisidoro/ezlo, a zsh autocomplete with the same shape as smcli: flag data, failure ranking, sandboxed `--help` import and `compadd` capture.
+- `carapace.md` — research on the carapace-sh repositories as a flag data source: `carapace export` at runtime, versioned scraped specs, the `man` spec set and the YAML spec format.
 
 ## plans/
 
