@@ -8,7 +8,7 @@ anyhow = "1.0.104"
 ignore = "0.4.33"
 libc = "0.2.191"
 regex = "1.13.1"
-rusqlite = { version = "0.40.2", features = ["bundled", "functions"] }
+rusqlite = { version = "0.43", features = ["bundled", "functions"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 tempfile = "3.27.0"
