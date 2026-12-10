@@ -11,7 +11,7 @@ GPL-incompatible with linking, but three items need action before distribution (
 
 ## How it was checked
 
-``` sh
+```sh
 cargo tree --locked -p fff-search \
     -e normal --prefix none --target <triple> -f '{p} {l}'
 ```

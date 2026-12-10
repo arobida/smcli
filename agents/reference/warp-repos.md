@@ -23,7 +23,7 @@ smcli declares no license yet (no `license` key in any `Cargo.toml`, no root LIC
 - Size: about 30 MB of JSON, about 24 MB without PowerShell. The default feature `embed-signatures` puts all of it in the binary.
 - Example, `command-signatures/json/which.json`:
 
-``` json
+```json
 {"name":"which","description":"Locate a program in the user's PATH","args":{"name":"names","isVariadic":true},"options":[{"name":"-s","description":"No output, return 0 if all the executables are found, 1 if not"}]}
 ```
 
@@ -45,7 +45,7 @@ Recommendation: vendor data, not the crate. Copy the roughly 100 specs for tools
 - Data: 332 YAML files in `specs/` across 45 folders. Largest folders: shell 36, nativescript 35, laravel 27, git 22, ssl 13, sql 13, kubernetes 13. Skewed to niche frameworks; quality is uneven.
 - Schema in `FORMAT.md`: `name`, `command`, `tags`, `description`, `arguments` (`name`, `description`, `default_value`), `shells`. Example, `specs/ffmpeg/ffprobe_streams_json.yaml`:
 
-``` yaml
+```yaml
 name: FFprobe file in json
 command: ffprobe -i {{media_file_path}} -show_streams -show_format -print_format json
 tags: [ffprobe]

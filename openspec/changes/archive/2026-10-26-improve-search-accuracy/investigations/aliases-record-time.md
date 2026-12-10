@@ -13,7 +13,7 @@ Prototype only, in this worktree. No production hooks, schema migrations, DTOs o
 - `scripts/spike-aliases-record-time.py`: resolve only the invoked alias, shell assertions and latency microbenchmarks; actual zsh preexec and fish interactive abbreviation checks.
 - `crates/smcli-search/tests/ranking.rs`, `investigate_record_time_alias_documents`: temporary SQLite column, typed/expanded fixture storage, document-text ablations and capture-filter checks.
 
-``` sh
+```sh
 python3 scripts/spike-aliases-record-time.py
 make ranking
 ```

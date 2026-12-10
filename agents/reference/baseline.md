@@ -19,7 +19,7 @@ Schema version is **7** (`pipestatus`, `file_selections`, `command_selections`).
 
 From the repository root:
 
-``` sh
+```sh
 make baseline                                 # in-process, appends to agents/reference/baselines.jsonl
 make baseline BENCH_ARGS="--service on"       # through the service, plus repositories
 make baseline BENCH_ARGS="--service on --rows 1000 --repo-files 10000"        # a short service run

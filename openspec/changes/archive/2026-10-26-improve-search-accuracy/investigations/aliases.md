@@ -10,7 +10,7 @@ Read the proposal, design, tasks and both spec deltas. Only group 4 was implemen
 
 Reproduce:
 
-``` sh
+```sh
 python3 scripts/spike-aliases.py
 make ranking
 ```

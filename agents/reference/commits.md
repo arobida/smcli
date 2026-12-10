@@ -13,7 +13,7 @@ Agent runbook for staging changes, writing commit messages, and pushing. Follow 
 
 Run these before staging:
 
-``` sh
+```sh
 git status
 git diff
 git diff --staged
@@ -26,7 +26,7 @@ Use the recent log to match this repo's capitalization and scope habits after th
 
 - Stage only files that belong in the commit. Prefer path-specific adds:
 
-``` sh
+```sh
 git add path/to/file1 path/to/file2
 ```
 
@@ -41,7 +41,7 @@ Write Conventional Commits messages that are terse and exact. Why over what. The
 
 ### Subject
 
-``` text
+```text
 <type>(<scope>): <imperative summary>
 ```
 
@@ -74,7 +74,7 @@ Always include a body for breaking changes, security fixes, data migrations, and
 
 ### Examples
 
-``` text
+```text
 feat(api): add GET /users/:id/profile
 
 Mobile client needs profile data without the full user payload
@@ -83,7 +83,7 @@ to reduce LTE bandwidth on cold-launch screens.
 Closes #128
 ```
 
-``` text
+```text
 feat(api)!: rename /v1/orders to /v1/checkout
 
 BREAKING CHANGE: clients on /v1/orders must migrate to /v1/checkout
@@ -94,7 +94,7 @@ before 2026-06-01. Old route returns 410 after that date.
 
 Commit with `lua scripts/commit.lua`. The LLM writes the message in the format above: the rules are built into the script (it checks the result and regenerates once with the breaks listed, then warns), and the model command from `[commit.generation] command` in `~/.config/worktrunk/config.toml` (override with `SMCLI_COMMIT_CMD`). It commits only what is staged, and can stage for you:
 
-``` sh
+```sh
 lua scripts/commit.lua -n                     # preview the message for what is staged
 lua scripts/commit.lua crates/smcli ':!*.md'  # git add these pathspecs, then commit
 lua scripts/commit.lua -p crates/smcli        # pick hunks with git add -p, then commit
@@ -114,13 +114,13 @@ It asks `[y]es [e]dit [r]egenerate [n]o`; agents pass `-y`. `--help` lists every
 
 Push only when asked.
 
-``` sh
+```sh
 git push
 ```
 
 For a new branch that has no upstream yet:
 
-``` sh
+```sh
 git push -u origin HEAD
 ```
 

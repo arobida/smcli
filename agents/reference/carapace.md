@@ -24,7 +24,7 @@ Commit `de3b83e9`, installed version 1.8.5, about 2,300 completers, one 59.6 MB 
 
 The call is `carapace <command> export '' <words...> <current word>`. The empty string after `export` is required. Output is one JSON object:
 
-``` json
+```json
 {"version":"v1.18.2","values":[{"value":"--absolute-path","display":"--absolute-path","description":"Show absolute instead of relative paths","tag":"longhand flags"}]}
 ```
 
@@ -89,7 +89,7 @@ The per-flag documentation is what smcli would want for an "explain this flag" v
 
 `carapace-spec` (commit `e7dd7db`, MIT). One YAML document per command:
 
-``` yaml
+```yaml
 name: touch
 description: change file timestamps
 flags:

@@ -97,7 +97,7 @@ The solution must distinguish missing candidates from misordered candidates. Oth
 
 Keep the changes in the existing search pipeline rather than add another retrieval system. `HistorySearch::search` delegates to the evidence-aware path with no project evidence (`crates/smcli-search/src/index.rs:115`). The service calls the same engine with its available file-index evidence (`crates/smcli-service/src/service.rs:515-519`). In-process search can still use both BM25 and embeddings when it owns the index; the lock-contention text fallback is a different path, with coverage-based retrieval and no embedding leg (`crates/smcli-search/src/index.rs:532-568`).
 
-``` text
+```text
 Tab / smcli search query
           |
           v
